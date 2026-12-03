@@ -1,181 +1,228 @@
-#!/usr/bin/env python3
-"""Draw the 3 December 2026 world-news front page (1024x1024 PNG).
+"""Draw the front page of "The World Today" for Thursday, 3 December 2026.
 
-Written from scratch in this session with Pillow and DejaVu fonts.
-All six stories happened or were first reported on Thursday
-3 December 2026, sourced from Reuters, AP, BBC and other wire
-round-ups published that day.
+A single 1024x1024 PNG that sums up the day's world news: one lead story,
+four stories in a two-by-two grid, and one closing story in a dark band.
+Everything is drawn with Pillow and the DejaVu fonts shipped with the system.
+No clock, no randomness, no network: the same input always yields the same
+pixels, so the output is byte-for-byte reproducible.
 """
+
 from PIL import Image, ImageDraw, ImageFont
 
-W, H = 1024, 1024
+PAGE = 1024
 MARGIN = 36
+CONTENT = PAGE - 2 * MARGIN
+
 INK = (18, 18, 18)
-RED = (178, 34, 34)
-GREY = (110, 110, 110)
-RULE = (150, 150, 150)
-PAPER = (255, 253, 247)
+PAPER = (250, 247, 238)
+RULE = (18, 18, 18)
+ACCENT = (122, 20, 20)
+MUTED = (90, 86, 78)
+BAND = (24, 38, 58)
+BAND_TEXT = (245, 243, 235)
+BAND_KICKER = (214, 178, 120)
 
-SERIF = "/usr/share/fonts/truetype/dejavu/DejaVuSerif.ttf"
-SERIF_B = "/usr/share/fonts/truetype/dejavu/DejaVuSerif-Bold.ttf"
-SANS = "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"
-SANS_B = "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"
-
-
-def font(path, size):
-    return ImageFont.truetype(path, size)
+FONT_DIR = "/usr/share/fonts/truetype/dejavu/"
 
 
-def wrap(draw, text, fnt, max_w):
-    """Greedy word wrap; returns the lines that fit inside max_w."""
-    lines, cur = [], ""
-    for word in text.split():
-        trial = (cur + " " + word).strip()
-        if draw.textlength(trial, font=fnt) <= max_w:
-            cur = trial
+def load(name, size):
+    return ImageFont.truetype(FONT_DIR + name, size)
+
+
+MASTHEAD = load("DejaVuSerif-Bold.ttf", 58)
+KICKER = load("DejaVuSans-Bold.ttf", 16)
+HEADLINE_BIG = load("DejaVuSerif-Bold.ttf", 40)
+HEADLINE_SMALL = load("DejaVuSerif-Bold.ttf", 26)
+BODY = load("DejaVuSans.ttf", 19)
+BODY_SMALL = load("DejaVuSans.ttf", 18)
+SOURCE = load("DejaVuSans.ttf", 14)
+DATELINE = load("DejaVuSans-Bold.ttf", 18)
+FOOTER = load("DejaVuSans.ttf", 14)
+
+
+def wrap_text(text, font, width):
+    """Split text into lines that fit inside width pixels."""
+    words = text.split()
+    lines = []
+    current = ""
+    for word in words:
+        trial = word if not current else current + " " + word
+        if font.getlength(trial) <= width:
+            current = trial
         else:
-            if cur:
-                lines.append(cur)
-            cur = word
-    if cur:
-        lines.append(cur)
+            if current:
+                lines.append(current)
+            current = word
+    if current:
+        lines.append(current)
     return lines
 
 
-def draw_wrapped(draw, text, fnt, x, y, max_w, fill=INK, spacing=4):
-    for ln in wrap(draw, text, fnt, max_w):
-        draw.text((x, y), ln, font=fnt, fill=fill)
-        y += fnt.size + spacing
+def draw_lines(draw, lines, x, y, font, fill, spacing):
+    """Draw each line and return the y coordinate below the last one."""
+    for line in lines:
+        draw.text((x, y), line, font=font, fill=fill)
+        y += spacing
     return y
 
 
-def main():
-    img = Image.new("RGB", (W, H), PAPER)
-    d = ImageDraw.Draw(img)
-    x0, x1 = MARGIN, W - MARGIN
-    y = 26
+def rule(draw, y, weight=2):
+    draw.rectangle([MARGIN, y, PAGE - MARGIN, y + weight - 1], fill=RULE)
+    return y + weight
 
-    # ---- top dateline bar ----
-    f_small = font(SANS_B, 17)
-    d.text((x0, y), "THURSDAY, 3 DECEMBER 2026", font=f_small, fill=INK)
-    tag = "WORLD EDITION  \u2022  SIX STORIES, ONE PAGE"
-    d.text((x1 - d.textlength(tag, font=f_small), y), tag,
-           font=f_small, fill=RED)
-    y += 30
-    d.line([(x0, y), (x1, y)], fill=INK, width=3)
-    y += 14
 
-    # ---- masthead, auto-fit so it never clips ----
-    title = "THE WORLD TODAY"
-    mast_size = 96
-    while mast_size > 40:
-        f_mast = font(SERIF_B, mast_size)
-        if d.textlength(title, font=f_mast) <= x1 - x0:
-            break
-        mast_size -= 2
-    d.text(((W - d.textlength(title, font=f_mast)) / 2, y), title,
-           font=f_mast, fill=INK)
-    y += mast_size + 16
-    f_sub = font(SANS, 19)
-    sub = "The day's world news, summed up in a single page"
-    d.text(((W - d.textlength(sub, font=f_sub)) / 2, y), sub,
-           font=f_sub, fill=GREY)
-    y += 30
-    d.line([(x0, y), (x1, y)], fill=INK, width=2)
-    y += 16
-
-    # ---- LEAD STORY: Warren Buffett dies (full width) ----
-    f_kick = font(SANS_B, 20)
-    d.text((x0, y), "THE ORACLE OF OMAHA", font=f_kick, fill=RED)
-    y += 30
-    f_lead = font(SERIF_B, 46)
-    y = draw_wrapped(
-        d, "Warren Buffett, the world's most famous investor, dies at 96",
-        f_lead, x0, y, x1 - x0, spacing=2)
-    y += 4
-    f_body = font(SERIF, 22)
-    y = draw_wrapped(
-        d,
-        "Warren Buffett, the billionaire chairman of Berkshire Hathaway "
-        "whose plain-spoken investing wisdom made him one of the most "
-        "admired businessmen alive, has died aged 96. Former US "
-        "presidents Barack Obama and Bill Clinton led the tributes to a "
-        "man who avoided luxury and gave away most of his fortune.",
-        f_body, x0, y, x1 - x0, spacing=3)
-    y += 8
-    # thin gold accent bar under the lead story
-    d.rectangle([x0, y, x1, y + 8], fill=(184, 134, 11))
+def story_block(draw, x, y, width, kicker, headline, body, source,
+                head_font, head_spacing, body_font, body_spacing):
+    """Draw one story (kicker, headline, body, source) and return bottom y."""
+    draw.text((x, y), kicker, font=KICKER, fill=ACCENT)
     y += 20
-    d.line([(x0, y), (x1, y)], fill=RULE, width=1)
+    lines = wrap_text(headline, head_font, width)
+    y = draw_lines(draw, lines, x, y, head_font, INK, head_spacing)
+    y += 4
+    lines = wrap_text(body, body_font, width)
+    y = draw_lines(draw, lines, x, y, body_font, INK, body_spacing)
+    y += 4
+    draw.text((x, y), source, font=SOURCE, fill=MUTED)
+    return y + 18
+
+
+def build_page():
+    image = Image.new("RGB", (PAGE, PAGE), PAPER)
+    draw = ImageDraw.Draw(image)
+
+    # --- Masthead -------------------------------------------------------
+    title = "THE WORLD TODAY"
+    title_w = MASTHEAD.getlength(title)
+    draw.text(((PAGE - title_w) / 2, 22), title, font=MASTHEAD, fill=INK)
+    y = 104
+    y = rule(draw, y, 5)
+    y = rule(draw, y + 4, 2)
+
+    # --- Dateline -------------------------------------------------------
+    left = "Thursday, 3 December 2026"
+    right = "WORLD NEWS IN ONE PAGE"
+    draw.text((MARGIN, y + 10), left, font=DATELINE, fill=INK)
+    right_w = DATELINE.getlength(right)
+    draw.text((PAGE - MARGIN - right_w, y + 10), right, font=DATELINE, fill=MUTED)
+    y += 40
+    y = rule(draw, y, 2)
     y += 12
 
-    # ---- 2x2 grid: stories 2-5 ----
-    col_w = (x1 - x0 - 28) // 2
-    grid_top = y
-    stories = [
-        ("UKRAINE", "Russian strikes kill at least 17; Kyiv embassy hit",
-         "Russian strikes killed at least 17 people across Ukraine, "
-         "hitting a bus station in Kharkiv and damaging Germany's "
-         "embassy in Kyiv. At NATO talks, Marco Rubio warned of "
-         "spillover."),
-        ("BEIJING", "Kim meets Xi on first state visit to China",
-         "North Korea's Kim Jong Un met China's Xi Jinping in Beijing "
-         "on his first state visit to China, with the two leaders "
-         "pledging closer ties and cooperation on sovereignty and "
-         "security."),
-        ("STRAIT OF HORMUZ", "Tanker hit as Trump drops Iran deal bid",
-         "An LNG carrier was hit by a projectile in the Strait of "
-         "Hormuz. President Trump said the US is no longer seeking a "
-         "deal with Iran, as Saudi Arabia and Qatar sealed a defence "
-         "pact."),
-        ("ISRAEL", "Eisenkot nears power; settler outposts razed",
-         "Gadi Eisenkot sealed coalition deals and moved closer to "
-         "replacing Benjamin Netanyahu. Israel demolished six West "
-         "Bank settler outposts after church arson drew the Pope's "
-         "condemnation."),
-    ]
-    f_k = font(SANS_B, 17)
-    f_h = font(SERIF_B, 27)
-    f_b = font(SERIF, 19)
-    cell_h = 184
-    for i, (kick, head, body) in enumerate(stories):
-        cx = x0 + (i % 2) * (col_w + 28)
-        cy = grid_top + (i // 2) * (cell_h + 14)
-        d.text((cx, cy), kick, font=f_k, fill=RED)
-        hy = draw_wrapped(d, head, f_h, cx, cy + 26, col_w, spacing=1)
-        draw_wrapped(d, body, f_b, cx, hy + 4, col_w, spacing=2)
-        if i % 2 == 0:
-            d.line([(cx + col_w + 14, cy),
-                    (cx + col_w + 14, cy + cell_h - 8)],
-                   fill=RULE, width=1)
-    y = grid_top + 2 * cell_h + 14
-    d.line([(x0, y), (x1, y)], fill=RULE, width=1)
-    y += 16
+    # --- Lead story: Warren Buffett -------------------------------------
+    y = story_block(
+        draw, MARGIN, y, CONTENT,
+        "OBITUARY  ·  OMAHA, NEBRASKA",
+        "Buffett, the Oracle of Omaha, dies at 96",
+        "Warren Buffett, the investor who turned Berkshire Hathaway from a "
+        "struggling textile mill into one of the world's largest companies, "
+        "died peacefully on Tuesday, the company said. He was 96. Buffett "
+        "stepped down as chief executive at the end of 2025; his son "
+        "Howard took over as chairman in September.",
+        "Sources: Berkshire Hathaway  ·  Reuters  ·  CNN",
+        HEADLINE_BIG, 46, BODY, 25,
+    )
+    y = rule(draw, y + 2, 2)
+    y += 12
 
-    # ---- bottom band: story 6, Mauritania boat disaster ----
-    d.text((x0, y), "OFF MAURITANIA", font=f_k, fill=RED)
-    y += 26
-    y = draw_wrapped(
-        d, "At least 224 dead as migrant boat capsizes off Mauritania",
-        f_h, x0, y, x1 - x0, spacing=1)
-    y = draw_wrapped(
-        d,
-        "No fewer than 224 people died after a boat carrying about 300 "
-        "migrants capsized off the coast of Mauritania, in one of the "
-        "deadliest disasters at sea this year.",
-        f_b, x0, y + 4, x1 - x0, spacing=2)
-    y += 10
+    # --- Grid row one: Ukraine, then China-North Korea ------------------
+    half = (CONTENT - 24) // 2
+    row_top = y
+    left_bottom = story_block(
+        draw, MARGIN, y, half,
+        "WAR IN UKRAINE",
+        "Russian strike hits crowded Kharkiv bus station",
+        "At least six people were killed and more than a dozen wounded when "
+        "a Russian missile hit a bus station in Kharkiv. Drone attacks "
+        "across Ukraine killed at least 17 people and damaged Germany's "
+        "embassy in Kyiv.",
+        "Sources: Reuters  ·  AP  ·  BBC",
+        HEADLINE_SMALL, 29, BODY_SMALL, 23,
+    )
+    right_bottom = story_block(
+        draw, MARGIN + half + 24, y, half,
+        "ASIA  ·  BEIJING",
+        "Kim and Xi hail closer ties on state visit",
+        "North Korea's Kim Jong Un made his first state visit to China in "
+        "15 years, holding talks with President Xi Jinping in Beijing and "
+        "tea at Zhongnanhai. The leaders agreed to deepen cooperation.",
+        "Sources: Reuters  ·  AP  ·  Xinhua",
+        HEADLINE_SMALL, 29, BODY_SMALL, 23,
+    )
+    row_bottom = max(left_bottom, right_bottom)
+    draw.line([MARGIN + half + 12, row_top + 4, MARGIN + half + 12, row_bottom - 8],
+              fill=MUTED, width=1)
+    y = rule(draw, row_bottom + 2, 2)
+    y += 12
 
-    # ---- footer ----
-    d.line([(x0, y), (x1, y)], fill=INK, width=2)
-    y += 10
-    f_f = font(SANS, 16)
-    foot = ("Sources: Reuters  \u2022  AP  \u2022  BBC  \u2022  All stories "
-            "first reported 3 Dec 2026")
-    d.text((x0, y), foot, font=f_f, fill=GREY)
+    # --- Grid row two: Strait of Hormuz, then Israel --------------------
+    row_top = y
+    left_bottom = story_block(
+        draw, MARGIN, y, half,
+        "MIDDLE EAST  ·  STRAIT OF HORMUZ",
+        "LNG tanker hit by projectile in Hormuz",
+        "The Liberian-flagged LNG carrier Glasgow was struck by an "
+        "unidentified projectile while leaving the Strait of Hormuz, UK "
+        "maritime authorities said. All crew were reported safe, including "
+        "two Indian seafarers.",
+        "Sources: Reuters  ·  UKMTO",
+        HEADLINE_SMALL, 29, BODY_SMALL, 23,
+    )
+    right_bottom = story_block(
+        draw, MARGIN + half + 24, y, half,
+        "ISRAEL  ·  JERUSALEM",
+        "Eisenkot's path to oust Netanyahu narrows",
+        "Former military chief Gadi Eisenkot's bid to form a government and "
+        "unseat Benjamin Netanyahu hit a snag after ally Naftali Bennett "
+        "ruled out a minority government relying on Arab parties. Eisenkot "
+        "faces a Sunday deadline.",
+        "Sources: Reuters  ·  AFP",
+        HEADLINE_SMALL, 29, BODY_SMALL, 23,
+    )
+    row_bottom = max(left_bottom, right_bottom)
+    draw.line([MARGIN + half + 12, row_top + 4, MARGIN + half + 12, row_bottom - 8],
+              fill=MUTED, width=1)
+    y = rule(draw, row_bottom + 2, 2)
+    y += 12
 
-    img.save("entry.png", optimize=True)
-    print("saved entry.png", img.size)
+    # --- Closing story: Mauritania, in a dark band ----------------------
+    # Measure the band's text first so the rectangle can be sized to fit.
+    band_head = wrap_text("224 feared dead as migrant boat sinks off Mauritania",
+                          HEADLINE_SMALL, CONTENT - 36)
+    band_body = wrap_text(
+        "At least 224 people died when an overcrowded boat carrying 395 "
+        "migrants from Senegal to Spain capsized near Nouadhibou, local "
+        "officials said. Only 171 survived, in one of the deadliest "
+        "disasters on the Atlantic route to Europe.",
+        BODY_SMALL, CONTENT - 36)
+    band_top = y
+    band_bottom = (band_top + 14 + 20 + len(band_head) * 29 + 4
+                   + len(band_body) * 23 + 12)
+    draw.rectangle([MARGIN, band_top, PAGE - MARGIN, band_bottom], fill=BAND)
+    inner = band_top + 14
+    draw.text((MARGIN + 18, inner), "TRAGEDY AT SEA  ·  MAURITANIA",
+              font=KICKER, fill=BAND_KICKER)
+    inner += 20
+    inner = draw_lines(draw, band_head, MARGIN + 18, inner, HEADLINE_SMALL,
+                       BAND_TEXT, 29)
+    inner += 4
+    draw_lines(draw, band_body, MARGIN + 18, inner, BODY_SMALL, BAND_TEXT, 23)
+    y = band_bottom + 10
+
+    # --- Footer ---------------------------------------------------------
+    footer = ("Compiled from Reuters, AP, BBC, Berkshire Hathaway and UKMTO  ·  "
+              "The World Today  ·  3 December 2026")
+    footer_w = FOOTER.getlength(footer)
+    draw.text(((PAGE - footer_w) / 2, y), footer, font=FOOTER, fill=MUTED)
+    print("footer y:", y, "page height:", PAGE)
+    if y + 16 > PAGE:
+        raise SystemExit("layout overflow: footer does not fit on the page")
+    return image
+
+
+def main():
+    page = build_page()
+    page.save("entry.png", format="PNG")
+    print("Wrote entry.png:", page.size)
 
 
 if __name__ == "__main__":

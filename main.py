@@ -1,38 +1,70 @@
-#!/usr/bin/env python3
-"""Entry point for the news-image-20261203 make.fun bounty.
+"""Copy the generated front page into the make.fun output directory.
 
-Copies the pre-rendered front page (entry.png) from the repository root
-into the output directory requested by the harness.
+Reads entry.png from this script's own directory and writes it to
+$MAKEFUN_OUTPUT_DIR/entry.png. The source image must exist and must fit
+inside the 1 MiB entry limit; the copy is checked afterwards so a truncated
+or oversized result is never reported as success. Standard library only,
+no network, no clock, no randomness.
 """
+
 import os
 import shutil
 import sys
 
-SOURCE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "entry.png")
+MAX_BYTES = 1_048_576
+SOURCE_NAME = "entry.png"
+
+
+PNG_MAGIC = b"\x89PNG\r\n\x1a\n"
+
+
+def fail(message):
+    print("error: " + message, file=sys.stderr)
+    return 1
+
+
+def check_png_header(path):
+    """Return an error string unless the file starts with the PNG magic."""
+    with open(path, "rb") as handle:
+        head = handle.read(len(PNG_MAGIC))
+    if head != PNG_MAGIC:
+        return (path + " does not start with the PNG signature; "
+                "regenerate it with draw.py")
+    return None
 
 
 def main():
     out_dir = os.environ.get("MAKEFUN_OUTPUT_DIR")
     if not out_dir:
-        print("MAKEFUN_OUTPUT_DIR is not set", file=sys.stderr)
-        return 1
-    if not os.path.isfile(SOURCE):
-        print("source entry.png is missing", file=sys.stderr)
-        return 1
-    # The gate allows at most 1 MiB (1048576 bytes); refuse to write
-    # anything larger rather than submitting an invalid image.
-    if os.path.getsize(SOURCE) > 1048576:
-        print("source entry.png exceeds 1 MiB", file=sys.stderr)
-        return 1
+        return fail("MAKEFUN_OUTPUT_DIR is not set")
+
+    here = os.path.dirname(os.path.abspath(__file__))
+    source = os.path.join(here, SOURCE_NAME)
+    if not os.path.isfile(source):
+        return fail(source + " does not exist; run draw.py first")
+
+    size = os.path.getsize(source)
+    if size > MAX_BYTES:
+        return fail(source + " is " + str(size)
+                    + " bytes, over the " + str(MAX_BYTES) + " byte limit")
+
+    header_problem = check_png_header(source)
+    if header_problem is not None:
+        return fail(header_problem)
+
     os.makedirs(out_dir, exist_ok=True)
-    dest = os.path.join(out_dir, "entry.png")
-    shutil.copyfile(SOURCE, dest)
-    # Guard against a truncated copy: the output must be byte-for-byte
-    # the same size as the source image.
-    if os.path.getsize(dest) != os.path.getsize(SOURCE):
-        print("copied entry.png size mismatch", file=sys.stderr)
-        return 1
-    print("wrote %s (%d bytes)" % (dest, os.path.getsize(dest)))
+    target = os.path.join(out_dir, SOURCE_NAME)
+    shutil.copyfile(source, target)
+
+    final_size = os.path.getsize(target)
+    if final_size != size:
+        return fail("copied file is " + str(final_size) + " bytes, expected "
+                    + str(size) + " bytes")
+    if final_size > MAX_BYTES:
+        return fail("copied file is " + str(final_size)
+                    + " bytes, over the " + str(MAX_BYTES) + " byte limit")
+
+    print("Copied " + source + " (" + str(size) + " bytes) to " + target)
     return 0
 
 
